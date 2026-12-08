@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Exact-rational Python verifier
+        run: python3 -B verify_bonsaix_math.py
+
+      - name: C11 reference implementation & KATs
+        run: |
+          cc -O3 -std=c11 -Wall -Wextra -Wno-unused-function -Werror bonsaix_ref.c -o /tmp/bonsaix_ref
+          /tmp/bonsaix_ref
+
+      - name: Rust SIMD crate tests & clippy (std + no_std)
+        working-directory: rust
+        run: |
+          rustup component add clippy
+          cargo test --release
+          cargo test --no-default-features --lib
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --no-default-features --lib -- -D warnings

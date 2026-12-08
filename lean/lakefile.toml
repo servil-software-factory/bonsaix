@@ -4,3 +4,7 @@ defaultTargets = ["BonsaiX"]
 
 [[lean_lib]]
 name = "BonsaiX"
+
+[[lean_exe]]
+name = "verify-kat"
+root = "VerifyKat"

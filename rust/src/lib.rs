@@ -195,8 +195,8 @@ impl BonsaiXSigner {
         let mut sib_l2 = [[0u8; N]; H2];
         let mut top_mid = [0u8; N];
         let mut idx = L2_LEAVES + k2;
-        for h in 0..H2 {
-            sib_l2[h] = self.l2_heap[idx ^ 1];
+        for (h, sib) in sib_l2.iter_mut().enumerate() {
+            *sib = self.l2_heap[idx ^ 1];
             idx >>= 1;
             if h == 7 {
                 top_mid = self.l2_heap[idx];
@@ -337,5 +337,23 @@ mod tests {
             assert!(signer.verifier().verify(b"BonsaiX-0x61", &bad).is_err(), "bit flip at {off} accepted");
         }
         assert!(signer.verifier().verify(b"BonsaiX-0x60", &sig1).is_err());
+    }
+}
+
+#[cfg(test)]
+mod nostd_tests {
+    use super::*;
+
+    #[test]
+    fn nostd_verifier_rejects_zero_and_noncanonical_ctrw() {
+        let pk = [0x42u8; PK_LEN];
+        let verifier = BonsaiXVerifier::from_bytes(&pk);
+        let zero_sig = BonsaiXSignature([0u8; SIG_LEN]);
+        assert!(verifier.verify(b"test", &zero_sig).is_err());
+
+        // Non-canonical ctr_w[0] == 2^21 must be rejected fail-closed.
+        let mut bad_ctrw = BonsaiXSignature([0u8; SIG_LEN]);
+        bad_ctrw.0[36..40].copy_from_slice(&(1u32 << 21).to_le_bytes());
+        assert!(verifier.verify(b"test", &bad_ctrw).is_err());
     }
 }

@@ -107,10 +107,10 @@ pub(crate) fn build_ht_8(
     let mut tws = [Tweak::pack(0, 0, 0); NLEAVES / 2];
     let mut captured_prf = [[0u8; N]; WOTS_LEN];
 
-    for k in 0..NLEAVES {
+    for (k, node) in cur.iter_mut().enumerate() {
         let gi = (tr << 8) | (k as u32);
         let cap = if k == target_k { Some(&mut captured_prf) } else { None };
-        cur[k] = wots_pk_single(mid_s_b2s, mid_p_b2s, mid_p_b2b, layer, gi, cap);
+        *node = wots_pk_single(mid_s_b2s, mid_p_b2s, mid_p_b2b, layer, gi, cap);
     }
 
     let mut sibs = [[0u8; N]; 8];
@@ -170,8 +170,8 @@ pub(crate) fn wots_sign_all_host(
 ) -> ([u32; HT_LAYERS], [[[u8; N]; WOTS_LEN]; HT_LAYERS]) {
     let mut prf_l2 = [[0u8; N]; WOTS_LEN];
     let mut tw_l2 = [Tweak::pack(0, 0, 0); WOTS_LEN];
-    for c in 0..WOTS_LEN {
-        tw_l2[c] = tw_wots_prf(2, gis[2], c as u32);
+    for (c, tw) in tw_l2.iter_mut().enumerate() {
+        *tw = tw_wots_prf(2, gis[2], c as u32);
     }
     b2s_many_0(mid_s_b2s, &tw_l2, &mut prf_l2);
     let prfs = [prf_l0, prf_l1, &prf_l2];
@@ -240,29 +240,29 @@ pub(crate) fn pack_wire(
     let mut sig = [0u8; SIG_LEN];
     sig[WIRE_SALT_OFF..WIRE_SALT_OFF + 32].copy_from_slice(salt);
     sig[WIRE_CTR_F_OFF..WIRE_CTR_F_OFF + 4].copy_from_slice(&ctr_f.to_le_bytes());
-    for l in 0..HT_LAYERS {
+    for (l, &cw) in ctr_w.iter().enumerate() {
         let off = WIRE_CTR_W_OFF + 4 * l;
-        sig[off..off + 4].copy_from_slice(&ctr_w[l].to_le_bytes());
+        sig[off..off + 4].copy_from_slice(&cw.to_le_bytes());
     }
     sig[WIRE_CKPT_OFF..WIRE_CKPT_OFF + 20].copy_from_slice(val0);
     sig[WIRE_CKPT_OFF + 20..WIRE_CKPT_OFF + 40].copy_from_slice(root_l0);
     sig[WIRE_CKPT_OFF + 40..WIRE_CKPT_OFF + 60].copy_from_slice(root_l1);
     sig[WIRE_CKPT_OFF + 60..WIRE_CKPT_OFF + 80].copy_from_slice(top_mid);
 
-    for m in 0..FORS_K {
+    for (m, leaf) in fors.raw_leaves.iter().enumerate() {
         let off = WIRE_FORS_LEAVES_OFF + m * N;
-        sig[off..off + N].copy_from_slice(&fors.raw_leaves[m]);
+        sig[off..off + N].copy_from_slice(leaf);
     }
-    for l in 0..HT_LAYERS {
-        for c in 0..WOTS_LEN {
+    for (l, layer) in wsig.iter().enumerate() {
+        for (c, elem) in layer.iter().enumerate() {
             let off = WIRE_WOTS_OFF + (l * WOTS_LEN + c) * N;
-            sig[off..off + N].copy_from_slice(&wsig[l][c]);
+            sig[off..off + N].copy_from_slice(elem);
         }
     }
     let mut pos = WIRE_MERKLE_OFF;
     for w in 0..FORS_A {
-        for m in 0..FORS_K {
-            sig[pos..pos + N].copy_from_slice(&fors.sibs[w][m]);
+        for sib in &fors.sibs[w] {
+            sig[pos..pos + N].copy_from_slice(sib);
             pos += N;
         }
         if w < 8 {
@@ -290,10 +290,10 @@ pub(crate) fn verify_core(
 ) -> bool {
     let ctr_f = u32::from_le_bytes(sig[WIRE_CTR_F_OFF..WIRE_CTR_F_OFF + 4].try_into().unwrap());
     let mut ctr_w = [0u32; HT_LAYERS];
-    for l in 0..HT_LAYERS {
+    for (l, cw) in ctr_w.iter_mut().enumerate() {
         let off = WIRE_CTR_W_OFF + 4 * l;
-        ctr_w[l] = u32::from_le_bytes(sig[off..off + 4].try_into().unwrap());
-        if ctr_w[l] >= CTR_W_LIMIT {
+        *cw = u32::from_le_bytes(sig[off..off + 4].try_into().unwrap());
+        if *cw >= CTR_W_LIMIT {
             return false;
         }
     }
@@ -441,5 +441,5 @@ pub(crate) fn verify_core(
         diff |= ht_lanes[2][i] ^ ckpt[3][i];
         diff |= ht_lanes[3][i] ^ pk[20 + i];
     }
-    diff == 0
+    core::hint::black_box(diff) == 0
 }

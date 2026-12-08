@@ -61,14 +61,14 @@ pub(crate) fn fors_sign_host(
 
     for m in 0..FORS_K {
         let base_g = (m * FORS_T) as u32;
-        for i in 0..FORS_T {
-            tws[i] = tw_fors_prf(j, base_g + (i as u32));
+        for (i, tw) in tws.iter_mut().enumerate() {
+            *tw = tw_fors_prf(j, base_g + (i as u32));
         }
         b2s_many_0(mid_s_b2s, &tws, &mut prf);
         raw_leaves[m] = prf[usize::from(fors_idx[m])];
 
-        for i in 0..FORS_T {
-            tws[i] = tw_fors_leaf(j, base_g + (i as u32));
+        for (i, tw) in tws.iter_mut().enumerate() {
+            *tw = tw_fors_leaf(j, base_g + (i as u32));
         }
         b2s_many_20(mid_p_b2s, &tws, &prf, &mut cur);
 

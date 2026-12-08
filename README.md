@@ -15,9 +15,10 @@
 - [`rust/`](rust/) — Zero-dependency, `#![no_std]`-verifier-capable SIMD-optimized Rust crate (`aarch64` NEON 8-way BLAKE2s + 4-way BLAKE2b, 100% bit-for-bit KAT conformance with `bonsaix_ref.c`, Apple M6 benchmark).
 - [`bonsaix_ref.c`](bonsaix_ref.c) — Standalone C11 reference implementation, RFC 7693 self-test, E2E KATs, and 16 negative conformance tests (`cc -O3 -std=c11 bonsaix_ref.c -o bonsaix_ref && ./bonsaix_ref`).
 - [`verify_bonsaix_math.py`](verify_bonsaix_math.py) — Exact-rational mathematical verifier for wire size, WOTS+C slice cardinality, FORS occupancy, compression counts, Cortex-M33/R1CS models, and classical/QROM bounds.
-- [`lean/`](lean/) — Self-contained Lean 4 (`v4.36.0`) formal verification (zero `sorry`, zero `native_decide`, zero custom axioms):
-  - `cd lean && lake build && lake env lean BonsaiX/AxiomAudit.lean`
-- [`RECEIPTS.tsv`](RECEIPTS.tsv) — SHA-256 and BLAKE3 hashes for all 10 artifacts.
+- [`bonsaix_0x61_kat.json`](bonsaix_0x61_kat.json) — Machine-readable official `0x61` E2E KATs verified 3 ways across C11, SIMD Rust, and pure-Lean 4.
+- [`lean/`](lean/) — Self-contained Lean 4 (`v4.36.0`) formal verification (**26/26** audited theorems, zero `sorry`, zero `native_decide`, zero custom axioms — including kernel-checked FORS occupancy `fors_A1_2p28_le_A1_ub` = `161.55` b & `10×` overrun `fors_A1_10x_lt_inv2p130`, `SUF-CMA`, `BUFF` `MBS`/`DEO`, universal fail-closed verifier guards, plus a pure-Lean 4 RFC 7693 BLAKE2s/2b `0x61` verifier):
+  - `cd lean && lake build && lake env lean BonsaiX/AxiomAudit.lean && lake exe verify-kat`
+- [`RECEIPTS.tsv`](RECEIPTS.tsv) — SHA-256 and BLAKE3 hashes for all artifacts.
 
 ## Performance Comparison vs. Bonsai Custody (`ZPQ-B2SB-160`)
 
