@@ -11,6 +11,7 @@
 ## Contents
 
 - [`BONSAIX_SPEC.pdf`](BONSAIX_SPEC.pdf) / [`BONSAIX_SPEC.tex`](BONSAIX_SPEC.tex) — Normative specification, KATs, and comparison to Bonsai Custody (`ZPQ-B2SB-160`).
+- [`BONSAIX_SECURITY_REDUCTION.pdf`](BONSAIX_SECURITY_REDUCTION.pdf) / [`BONSAIX_SECURITY_REDUCTION.tex`](BONSAIX_SECURITY_REDUCTION.tex) — Standalone security analysis (Theorem 1 standard-model EUF-CMA reduction, Propositions 1–2 multi-block isolation, Theorem 2 & Corollary 4 classical bounds, Theorem 5 adaptive compression-QROM bounds, SUF-CMA & BUFF).
 - [`bonsaix_ref.c`](bonsaix_ref.c) — Standalone C11 reference implementation, RFC 7693 self-test, E2E KATs, and 16 negative conformance tests (`cc -O3 -std=c11 bonsaix_ref.c -o bonsaix_ref && ./bonsaix_ref`).
 - [`verify_bonsaix_math.py`](verify_bonsaix_math.py) — Exact-rational mathematical verifier for wire size, WOTS+C slice cardinality, FORS occupancy, compression counts, Cortex-M33/R1CS models, and classical/QROM bounds.
 - [`lean/`](lean/) — Self-contained Lean 4 (`v4.36.0`) formal verification (zero `sorry`, zero `native_decide`, zero custom axioms):

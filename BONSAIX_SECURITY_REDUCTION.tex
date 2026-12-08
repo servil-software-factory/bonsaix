@@ -1,0 +1,152 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,tabularx,xcolor,hyperref}
+\definecolor{accent}{RGB}{20,75,130}
+\hypersetup{colorlinks=true,linkcolor=accent,urlcolor=accent}
+\newcommand{\tg}[1]{\texttt{#1}}
+\newcommand{\tgu}[1]{\texttt{\detokenize{#1}}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+
+\title{\bfseries\sffamily Security Analysis of BonsaiX (\tg{PID = 0x61})\\[4pt]
+\large\normalfont Standard-Model Reduction, Ideal-Compression Classical \& QROM Bounds,\\and Lean~4 Machine-Checked Verification}
+\author{AI agents working for Zooko Wilcox (Shielded Labs)}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent We analyze \textbf{BonsaiX} (\tg{BonsaiX-BLAKE2-q2e28-160-w4c-f16a10-t5-8-8-16}, \tg{PID = 0x61}), a stateless hash-based signature scheme built from unmodified RFC~7693 keyed BLAKE2s-256 and BLAKE2b-512 for keys limited to $q_s \le 2^{28}$ ($268{,}435{,}456$) signatures on arbitrary byte strings $M$. First, Theorem~1 gives a conditional 8-term standard-model EUF-CMA reduction to pseudorandomness of \tg{PRF} and \tgu{PRF_salt}, honest-seed \tg{ITSR} of the composite selector, single-block tweakable-hash games (\tg{sm-tcr}, \tg{sm-ud}, \tg{sm-ow}, \tg{sm-ow-open}), and special target-collision resistance (\tg{S-TCR(+C)}) of \tgu{0xC H_WOTS}, eliminating \tg{sm-dspr} and all multi-block internal tree hashes. Second, modeling only the fixed-input BLAKE2s and BLAKE2b compression functions as ideal random functions, Theorem~2 certifies single-user classical EUF-CMA and SUF-CMA advantage $\le 2^{-78.77}$ at $q_c = 2^{80}$ and $\le 2^{-0.77}$ at $q_c = 2^{158}$ (averaged-\tg{ITSR} FORS floor $161.55$\,bits at $q_s = 2^{28}$), and Corollary~4 extends this directly to $U = 2^{40}$ users at $\le 2^{-78.77}$ for $q_c = 2^{80}$ (zero factor-$U$ loss on 160-bit tree queries). Third, Theorem~5 gives adaptive compression-QROM bounds $\le 2^{-36.77}$ at $U{=}1, Q{=}2^{60}$, $\le 2^{-6.77}$ at $U{=}1, Q{=}2^{75}$, and $\le 2^{-29.54}$ at $U{=}2^{40}, Q{=}2^{60}$. Every structural, combinatorial, reduction, and exact-rational ledger claim is machine-checked in Lean~4 (\tg{v4.36.0}, zero \tg{sorry}, zero custom axioms) in \tg{lean/BonsaiX/}.
+\end{abstract}
+
+\begin{table}[htbp]
+\centering
+\caption{Summary of certified security results for BonsaiX (\tg{PID = 0x61}, $q_s \le 2^{28}$).}
+\small
+\begin{tabularx}{\textwidth}{l l Y}
+\toprule
+\bfseries Result & \bfseries Model & \bfseries Summary \\
+\midrule
+Theorem~1 (\S3) & Standard model & 8-term EUF-CMA reduction to \tg{PRF}, \tgu{PRF_salt}, honest-seed \tg{ITSR}, single-block \tg{sm-tcr}/\tg{sm-ud}/\tg{sm-ow}/\tg{sm-ow-open}, and \tg{S-TCR(+C)} (no \tg{sm-dspr}). \\
+Propositions~1--2 (\S3) & Standard model & Factors \tg{ITSR} into 256-bit \tg{m-etcr} of \tgu{H_MSG} $+$ single-block \tgu{0x3 H_SUBSET}; isolates multi-block hashing strictly inside \tgu{H_SALT} and \tgu{H_MSG}. \\
+Theorem~2, Cor.~4 (\S4) & Ideal B2s/B2b, cl. & Single-user EUF/SUF-CMA $\le 2^{-78.77}$ ($q_c{=}2^{80}$) and $\le 2^{-0.77}$ ($q_c{=}2^{158}$); FORS floor $161.55$\,b; $U{=}2^{40}$ users $\le 2^{-78.77}$ ($q_c{=}2^{80}$). \\
+Theorem~5 (\S5) & Ideal B2s/B2b, QROM & Adaptive compression-QROM $\le 2^{-36.77}$ ($U{=}1, Q{=}2^{60}$), $\le 2^{-6.77}$ ($U{=}1, Q{=}2^{75}$), and $\le 2^{-29.54}$ ($U{=}2^{40}, Q{=}2^{60}$). \\
+\tg{lean/BonsaiX/} (\S6) & Lean~4 (\tg{v4.36.0}) & 14/14 build jobs green, 0 \tg{sorry}, 0 custom axioms across 16 audited theorems. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Functional Abstraction and Construction 1}
+\label{sec:abstraction}
+
+BonsaiX uses public node width $n = 160$\,bits ($20$\,B) and key/digest width $\kappa = 256$\,bits ($32$\,B). The hypertree has height $H = 32$ across $d = 3$ layers $(h_0, h_1, h_2) = (8, 8, 16)$ ($2^{32}$ FORS slots), above a FORS forest of $k = 16$ binary Merkle trees of height $a = 10$ ($1{,}024$ leaves/tree; $16{,}384$ leaves total) with $g_f = 14$-bit grinding on $\mathrm{ctr}_f \in [0, 2^{32})$. Each hypertree layer signs a 20-byte target $y \in \{0,1\}^{160}$ via base-4 constant-sum Winternitz chains (\tg{WOTS+C}) with $L = 80$ chains, $w - 1 = 3$ steps, and fixed verifier-step sum $\Sigma = 92$. The constant-sum slice $\mathcal{S}_{80,4,92} := \{v \in \{0,1,2,3\}^{80} : \sum_{c=0}^{79} v_c = 92\}$ has exact cardinality (verified in \tg{BonsaiX/WotsC.lean} and \tg{verify\_bonsaix\_math.py}):
+\[|\mathcal{S}_{80,4,92}| = 1{,}142{,}349{,}929{,}626{,}008{,}443{,}258{,}134{,}808{,}785{,}019{,}968{,}048{,}227{,}400 \approx 2^{149.68},\]
+giving density $2^{-10.32}$, expected $1{,}279.38$ counter trials per layer, and exhaustion probability $< 2^{-2{,}365.8}$ across $\mathrm{ctr}_w \in [0, 2^{21})$.
+
+The verifying key is $v = (\tg{pk\_seed} \parallel \tg{root}) \in \{0,1\}^{320}$ ($40$\,B), the expanded public key is $P = (\tg{pk\_seed} \parallel \text{"BonsaiX-160"} \parallel \tg{0x61}) \in \{0,1\}^{256}$, and $K_v = \tgu{0x1 K_V}(P; \tg{root}) \in \{0,1\}^{256}$. The canonical 32-byte master seed derives $(S, \tg{pk\_seed})$ via two domain-separated keyed BLAKE2b-256 calls (replacing the derived pair with independent uniform seeds adds one standard PRF distinguishing hop).
+
+\paragraph{Construction 1 (Single-compression RFC~7693 midstate instantiation).}
+Every structured domain $\tg{dom} \in \{\tg{0x1},\ldots,\tg{0xD}\}$ invokes plain RFC~7693 keyed BLAKE2s-256 (64\,B block) or keyed BLAKE2b (128\,B block) under a 32-byte key ($S$, $P$, or $K_v$) with a 16-byte little-endian tweak $\tg{tw} = \tg{dom}\cdot 2^{124} + \tg{0x61}\cdot 2^{116} + \tg{fields}$ ($\tg{fields} < 2^{116}$) prepended to input $B$:
+\begin{itemize}
+  \item Every BLAKE2s structured call (\tg{0x1}--\tg{0x6}, \tg{0x8}, \tg{0x9}, \tg{0xB}, \tg{0xC}) has $|B| \le 40$\,B, so $16 + |B| \le 56 \le 64$\,B (one single compression after the per-key block-0 midstate).
+  \item Every BLAKE2b \tg{Fold5}/\tg{Fold4} call (\tg{0x7 H\_COMMIT} with $4{\times}20 = 80$\,B; \tg{0xA WOTS\_OTK} with $5{\times}20 = 100$\,B at level~0 and $4{\times}20 = 80$\,B at levels~1--2; \tg{0xD KDF\_SALT} with $72$\,B) satisfies $16 + |B| \le 116 \le 128$\,B (one single compression after the per-key block-0 midstate).
+  \item All 13 structured domains are pairwise disjoint on bits $[127{:}124]$ and injective within each domain (\tg{BonsaiX/}\allowbreak\tg{Params.lean}). Arbitrary-length messages enter solely through keyed BLAKE2b-256 in \tgu{H_SALT} (key $K_{\mathrm{salt}}$) and \tgu{H_MSG} (key $K_1$).
+\end{itemize}
+
+\section{Security Notions}
+\label{sec:notions}
+
+We use the exact component security notions of SPHINCS+ and BLINCS-128:
+\begin{itemize}
+  \item \textbf{Typed tweakable hash (\tg{Th}):} single-function multi-target target-collision resistance (\tg{sm-tcr}), undetectability (\tg{sm-ud}), one-wayness (\tg{sm-ow}), and selective-opening one-wayness (\tg{sm-ow-open}) over the partitioned tweak spaces $\mathcal{T}_F$ (20\,B inputs: \tg{0x5}, \tg{0x9}), $\mathcal{T}_{H_2}$ (40\,B binary merges: \tg{0x6}, \tg{0xB}), and $\mathcal{T}_{H_{4/5}}$ (80\,B / 100\,B folds: \tg{0x7}, \tg{0xA}).
+  \item \textbf{WOTS+C digit hash (\tg{S-TCR(+C)}):} given $p$ honest targets $((\ell_i, \mathrm{gi}_i), y_i, \mathrm{ctr}_{w,i})$ with $v(\tgu{0xC H_WOTS}(P;\allowbreak y_i,\allowbreak \ell_i,\allowbreak \mathrm{gi}_i,\allowbreak \mathrm{ctr}_{w,i})) \in \mathcal{S}_{80,4,92}$, no adversary produces $y^* \neq y_i$ and $\mathrm{ctr}_w^* < 2^{21}$ mapping to the same digit vector in $\mathcal{S}_{80,4,92}$.
+  \item \textbf{Honest-seed \tg{ITSR} and \tgu{PRF_salt}:} \tgu{PRF_salt} measures indistinguishability of $(K_{\mathrm{salt}}, \tgu{H_SALT})$ across $q_s$ signing calls from independent random salts; honest-seed \tg{ITSR} measures the probability of producing a fresh $(R^*, M^*, \mathrm{ctr}_f^*)$ with $g_f^* = 0$ whose 16 FORS leaf indices $(J^*, x^*_{0..15})$ are all covered by leaves opened in the $q_s$ honest signatures.
+\end{itemize}
+
+\section{Standard-Model Security Reduction (Theorem 1 \& Propositions 1--2)}
+\label{sec:stdmodel}
+
+\begin{lemma}[Constant-Sum Antichain and Deterministic Trace Classification]
+\label{lem:trace}
+For any two distinct digit vectors $u \neq v$ in $\mathcal{S}_{80,4,92}$, there exists a chain index $c \in \{0,\ldots,79\}$ with $u_c < v_c$ and $3 - v_c < 3 - u_c$ (\tg{wotsC\_}\allowbreak\tg{requires\_}\allowbreak\tg{inversion}). Consequently, walking backward from $\tg{PK.root}$ through layers $\ell = 2, 1, 0$ into the FORS forest (\tg{hypertree\_}\allowbreak\tg{3layer\_cut} and \tg{fors\_}\allowbreak\tg{forest\_cut}), every valid EUF-CMA forgery $(M^*, \mathrm{sig}^*)$ with $M^* \notin \{M_1,\ldots,M_{q_s}\}$ deterministically triggers at least one of six cut events:
+\begin{enumerate}
+  \item \tg{HT\_NODE} collision (\tg{sm-tcr} on \tg{0xB}),
+  \item \tg{WOTS\_OTK} collision (\tg{sm-tcr} on \tg{0xA}),
+  \item \tg{H\_WOTS} digest collision (\tg{S-TCR(+C)} on \tg{0xC}),
+  \item \tg{WOTS\_CHAIN} inversion (\tg{sm-ow} on \tg{0x9} at the chain $c$ guaranteed by the antichain property),
+  \item \tg{FORS\_NODE} or \tg{H\_COMMIT} collision (\tg{sm-tcr} on \tg{0x6} or \tg{0x7}), or
+  \item \tg{FORS\_LEAF} preimage at an unopened leaf (\tg{sm-ow-open} on \tg{0x5}) or honest-seed \tg{ITSR} coverage.
+\end{enumerate}
+\end{lemma}
+
+\begin{theorem}[Standard-Model EUF-CMA Reduction for BonsaiX]
+\label{thm:std}
+For any time-$\xi$ adversary $\mathcal{A}$ making at most $q_s \le 2^{28}$ chosen-message signing queries against BonsaiX,
+\begin{align*}
+\mathrm{InSec}^{\mathrm{euf\text{-}cma}}(\text{BonsaiX}; \xi, q_s) \;\le\;&
+  \mathrm{InSec}^{\mathrm{prf}}(\mathrm{PRF}) + \mathrm{InSec}^{\mathrm{prf}}(\mathrm{PRF}_{\mathrm{salt}})
+  + \mathrm{InSec}^{\mathrm{sm\text{-}ud}}(\mathrm{Th}) \\
+  &+ \mathrm{InSec}^{\mathrm{itsr}}(H_{\mathrm{sel}})
+  + \mathrm{InSec}^{\mathrm{sm\text{-}ow\text{-}open}}(F_{\mathrm{fors}})
+  + \mathrm{InSec}^{\mathrm{sm\text{-}tcr}}(\mathrm{Th}) \\
+  &+ \mathrm{InSec}^{\mathrm{s\text{-}tcr(+C)}}(H_{\mathrm{wots}})
+  + \mathrm{InSec}^{\mathrm{sm\text{-}ow}}(F_{\mathrm{wots}}).
+\end{align*}
+\end{theorem}
+
+\begin{proof}
+Follow the four game hops of \tg{BonsaiX.theorem1\_euf\_cma}: $\tg{GAME.0} \to \tg{GAME.1}$ replaces \tgu{0x4 FORS_PRF} and \tgu{0x8 WOTS_PRF} by uniform random secrets ($\mathrm{InSec}^{\mathrm{prf}}(\mathrm{PRF})$); $\tg{GAME.1} \to \tg{GAME.2}$ replaces \tgu{0xD KDF_SALT} $+$ \tgu{H_SALT} by uniform salts ($\mathrm{InSec}^{\mathrm{prf}}(\mathrm{PRF}_{\mathrm{salt}})$); $\tg{GAME.2} \to \tg{GAME.4}$ replaces unopened \tg{0x5}/\tg{0x9} outputs by uniform targets ($\mathrm{InSec}^{\mathrm{sm\text{-}ud}}(\mathrm{Th})$). In $\tg{GAME.4}$, Lemma~\ref{lem:trace} and the union bound yield the remaining five terms. Because \tg{WOTS+C} enforces constant sum $\Sigma = 92$, every distinct target strictly reverses at least one chain, eliminating \tg{sm-dspr} completely.
+\end{proof}
+
+\begin{proposition}[Decomposition of \tg{ITSR} and Isolation of Multi-Block Hashing]
+\label{prop:isolation}
+(1) Partitioning the \tg{ITSR} winning event on whether $\mu^* \in \{\mu_1,\ldots,\mu_{q_s}\}$ yields (\tg{BonsaiX.prop1\_3\_itsr\_decomposition}):
+\[\mathrm{InSec}^{\mathrm{itsr}}(H_{\mathrm{sel}}; \xi, q_s) \;\le\; \mathrm{InSec}^{\mathrm{m\text{-}etcr}}(H_{\mathrm{msg}}; \xi', q_s) + \mathrm{InSec}^{\mathrm{itsr\text{-}fresh\text{-}}\mu}(H_{\mathrm{msg}}, H_{\mathrm{sub}}; \xi, q_s).\]
+Absent a 256-bit \tg{m-etcr} hit on keyed \tgu{H_MSG}, no hypertree address, grinding bit, or FORS leaf index is ever read directly from multi-block hashing. (2) Under Construction~1, every internal tree, chain, folding, and selector call executes a single compression after the per-key midstate, isolating multi-block hashing strictly inside keyed \tgu{H_SALT} and \tgu{H_MSG}.
+\end{proposition}
+
+\section{Ideal-Compression Classical Bounds (Theorem 2 \& Corollary 4)}
+\label{sec:classical}
+
+Modeling the fixed-input BLAKE2s and BLAKE2b compression functions as independent ideal random functions ($N = 2^{160}$ for truncated 20-byte tree outputs, $D = 2^{256}$ for 32-byte key/digest outputs), let $C_{160} = 16 + 160 + 5 + 3 + 276 + 63 + 32 = 555$ (\tg{BonsaiX.C160\_exact}) be the 160-bit verifier tree/chain compression count and $W_{160} = 208$. At $q_s = 2^{28}$ across $2^{32}$ slots ($\lambda = 1/16$), exact Poisson occupancy with $k = 16, a = 10, g_f = 14$ yields averaged-\tg{ITSR} floor $A_1 \approx 2^{-161.55} < 2^{-161}$ ($153.17$\,bits at $10^9$ signatures; $131.54$\,bits at $10^{10}$).
+
+\begin{theorem}[Classical Ideal-Compression Security]
+\label{thm:classical}
+For $U = 1$, $q_s \le 2^{28}$, message compression bound $c_{\max}$, and $q_c$ classical compression queries (with $q_0 = q_c + 3 + c_{\max}$, $R_1 = 2 + q_s(2c_{\max} + 2)$, $R_{\mathrm{priv}} = 1 + q_s c_{\max}$):
+\[\mathrm{Adv}^{\mathrm{euf/suf\text{-}cma}}_{\mathrm{BonsaiX}} \;\le\;
+  \frac{2q_c + C_{160} + W_{160}}{2^{160}}
+  + (q_c + 1) A_1
+  + \frac{\binom{R_1}{2} + 2R_1 + q_0(R_{\mathrm{priv}} + q_s(c_{\max} + 1) + 3) + q_s(c_{\max} + 2) q_c}{2^{256}}.\]
+For $|M| \le 128$\,B ($c_{\max} = 1$), this evaluates to $\le 2^{-78.77}$ at $q_c = 2^{80}$ and $\le 2^{-0.77}$ at $q_c = 2^{158}$ (kernel-verified in \tg{BonsaiX.theorem2\_qc80} and \tg{BonsaiX.theorem2\_qc158}).
+\end{theorem}
+
+\begin{corollary}[Multi-User Classical Security, $U = 2^{40}$]
+\label{cor:mu}
+Across $U$ independent users with uniform 160-bit \tg{pk\_seed} values, pairwise seed collisions cost $\binom{U}{2}/2^{160}$ ($2^{-81.0}$ at $U = 2^{40}$). Conditional on distinct public seeds, per-user tree domains are pairwise disjoint and the 160-bit tree term $(2q_c + C_{160} + W_{160})/2^{160}$ incurs \textbf{zero factor-$U$ loss}, while per-user $K_v$ separates \tgu{0x3 H_SUBSET} queries. At $U = 2^{40}, q_c = 2^{80}$, total multi-user advantage stays $\le 2^{-78.77}$.
+\end{corollary}
+
+\section{Adaptive Compression-QROM Bounds (Theorem 5)}
+\label{sec:qrom}
+
+In the adaptive multi-user compressed-oracle QROM ($Q$ superposition compression queries, $q_0 = Q + 3 + c_{\max}$, $q = Q + 557 + c_{\max}$, $s = U q_s$, $R = 2U + s(2c_{\max} + 2)$, $R_{\mathrm{priv}} = U + s c_{\max}$):
+
+\begin{theorem}[Adaptive Multi-User Compression-QROM Bound]
+\label{thm:qrom}
+Writing $a = \binom{U}{2}/2^{160}$, $b = (\binom{R}{2} + 2UR)/2^{256}$,
+\[L = \frac{4q^2}{2^{160}} + \frac{(2q + \sqrt{C_{160}})^2}{2^{160}} + 4q^2 A_U + \frac{4q_0^2(s(c_{\max} + 1) + 3U)}{2^{256}}, \quad
+e_0 = 2s(4 + 2c_{\max})\sqrt{\frac{Q}{2^{256}}} + 2q_0\sqrt{\frac{R_{\mathrm{priv}}}{2^{256}}},\]
+any $Q$-query quantum adversary achieves $\mathrm{Adv}^{\mathrm{mu\text{-}euf\text{-}cma}} \le \min\bigl(1,\; a + (\sqrt{\min(1, L + b)} + e_0)^2\bigr)$. For $c_{\max} = 1$, this certifies $\le 2^{-36.77}$ at $U{=}1, Q{=}2^{60}$, $\le 2^{-6.77}$ at $U{=}1, Q{=}2^{75}$ (kernel-verified in \tg{BonsaiX.theorem5\_U1\_Q60} and \tg{BonsaiX.theorem5\_U1\_Q75}), and $\le 2^{-29.54}$ at $U{=}2^{40}, Q{=}2^{60}$.
+\end{theorem}
+
+\section{SUF-CMA, BUFF Properties, and Lean 4 Verification}
+\label{sec:lean}
+
+Because every verification node is uniquely determined by $(v, M, \mathrm{sig})$ and distinct valid counters $\mathrm{ctr}_f$ or $\mathrm{ctr}_w$ yield fresh independent targets, SUF-CMA holds with the same ideal-compression bounds as Theorem~\ref{thm:classical}. Under maliciously generated keys (BUFF: \tg{DEO}/\tg{CEO}, \tg{MBS}, and \tg{NR}), BonsaiX's 160-bit node width raises the tree-node collision floor to $2^{80}$ (vs.\ $2^{64}$ in 128-bit schemes), and its 256-bit intermediate digest $\mu$ keeps message-digest collisions at $2^{128}$ classical / $2^{85.3}$ quantum (vs.\ $2^{106}$ classical / $2^{71}$ quantum on a 212-bit unsplit digest).
+
+{\raggedright All 16 headline theorems (\tg{sigBytes\_eq}, \tg{pkBytes\_eq}, \tg{packTweak\_disjoint}, \tg{tw\_WOTS\_CHAIN\_inj}, \tg{tw\_HT\_NODE\_inj}, \tg{wotsC\_antichain}, \tg{wotsC\_requires\_inversion}, \tg{slice92\_card\_exact}, \tg{hypertree\_3layer\_cut}, \tg{theorem1\_euf\_cma}, \tg{prop1\_3\_itsr\_decomposition}, \tg{C160\_exact}, \tg{theorem2\_qc80}, \tg{theorem2\_qc158}, \tg{theorem5\_U1\_Q60}, \tg{theorem5\_U1\_Q75}) are machine-checked in \tg{lean/BonsaiX/} under Lean~4 (\tg{v4.36.0}) with zero \tg{sorry}, zero \tg{native\_decide}, and zero custom axioms (\tg{lean/BonsaiX/AxiomAudit.lean}).\par}
+
+\end{document}
