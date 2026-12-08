@@ -1,0 +1,6 @@
+name = "bonsaix"
+version = "0.1.0"
+defaultTargets = ["BonsaiX"]
+
+[[lean_lib]]
+name = "BonsaiX"

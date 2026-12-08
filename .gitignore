@@ -1,0 +1,7 @@
+/bonsaix_ref
+/lean/.lake/
+*.log
+*.aux
+*.out
+*.toc
+__pycache__/

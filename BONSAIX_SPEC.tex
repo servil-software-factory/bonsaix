@@ -1,0 +1,137 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,xcolor,hyperref}
+\definecolor{accent}{RGB}{20,75,130}
+\hypersetup{colorlinks=true,linkcolor=accent,urlcolor=accent}
+\newcommand{\tg}[1]{\texttt{#1}}
+\newcommand{\reqkw}[1]{\textbf{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{\bfseries\sffamily BonsaiX Specification (\tg{PID = 0x61})\\[4pt]
+\large\normalfont Suite \tg{BonsaiX-BLAKE2-q2e28-160-w4c-f16a10-t5-8-8-16}}
+\author{AI agents working for Zooko Wilcox (Shielded Labs)}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent\textbf{BonsaiX} (\tg{PID = 0x61}) is a stateless hash-based signature suite applying the BLINCS \tg{0x60} architecture to unmodified RFC~7693 keyed BLAKE2s-256 and BLAKE2b-512 at Bonsai Custody's 160-bit security level and $q_s = 2^{28}$ ($268{,}435{,}456$) signing budget. It uses 20-byte (160-bit) tree nodes, a 40-byte public key, a sole canonical 32-byte master secret seed, a 3-layer hypertree of height $H = 32$ ($8{+}8{+}16$), a $16 \times 2^{10}$ FORS forest with 14-bit grinding in single-block \tg{H\_SUBSET}, checksum-free base-4 constant-sum Winternitz chains (\tg{WOTS+C}, $w{=}4, L{=}80, \Sigma{=}92$), single-compression 5-ary/4-ary folding (\tg{Fold5}/\tg{Fold4} in 128-byte BLAKE2b, $80 \to 16 \to 4 \to 1$ in 21 calls), and a 9,088-byte wave-major forward-streaming wire format. Verification executes exactly 489 BLAKE2s $+$ 69 BLAKE2b $= 558$ midstate compressions on 0--128\,B messages.
+\end{abstract}
+
+\section{Normative Parameters and Architecture}
+\label{sec:params}
+
+\begin{table}[htbp]
+\centering
+\caption{Normative parameter set for BonsaiX (\tg{PID = 0x61}).}
+\small
+\begin{tabularx}{\textwidth}{l Y}
+\toprule
+\bfseries Parameter & \bfseries Normative Value \\
+\midrule
+Suite ID / PID & \tg{BonsaiX-BLAKE2-q2e28-160-w4c-f16a10-t5-8-8-16}, \tg{PID = 0x61} \\
+Hash primitives & Unmodified RFC~7693 keyed BLAKE2s-256 (64\,B block) \& BLAKE2b-512 (128\,B block) \\
+Node / key width & $n = 20$\,B (160-bit nodes), $\kappa = 32$\,B (256-bit keys \& message digests) \\
+Public / secret key & $v = \tg{pk\_seed} \parallel \tg{root}$ (40\,B); sole canonical secret key = 32\,B master seed (\reqkw{MUST}) \\
+Signing budget & $q_s \le 2^{28}$ ($268{,}435{,}456$ signatures/key across all replicas; \reqkw{Operators MUST}) \\
+Hypertree & $d = 3$ layers, $H = 32$ ($h_0{=}8, h_1{=}8, h_2{=}16$; $2^{32}$ FORS slots) \\
+FORS forest & $k = 16$ trees, $a = 10$ ($1{,}024$ leaves/tree), $g_f = 14$-bit grinding ($161.55$-bit FORS at $2^{28}$) \\
+One-time signature & \tg{WOTS+C}: $w = 4$ ($3$ chain steps), $L = 80$ chains, $\Sigma = 92$, $\mathrm{ctr}_w < 2^{21}$, zero lookup tables \\
+Public-key folding & Single-compression \tg{Fold5}/\tg{Fold4} in BLAKE2b: FORS $16{\to}4{\to}1$ (5 calls), WOTS $80{\to}16{\to}4{\to}1$ (21 calls) \\
+Signature size & Exact 9,088 bytes (wave-major forward-streaming with 4 parallel checkpoints) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Sole canonical secret key.}
+A 32-byte master seed derives $S = \operatorname{B2bKeyed}_{32}(\tg{master}, \text{"BonsaiX-160-SK-SEED"})$ and $\tg{pk\_seed} = \operatorname{B2bKeyed}_{32}(\tg{master}, \text{"BonsaiX-160-PK-SEED"})[0{:}20)$. The expanded 32-byte public key is $P = \tg{pk\_seed} \parallel \text{"BonsaiX-160"} \parallel \tg{0x61}$.
+
+\section{RFC 7693 Keyed BLAKE2s/BLAKE2b Tweak Domains}
+\label{sec:domains}
+
+Every structured call uses plain RFC~7693 keyed BLAKE2s-256 or BLAKE2b with a 32-byte key ($S$, $P$, or $K_v$) whose block-0 key midstate is computed once per keypair, followed by a single compression block holding a 16-byte little-endian tweak $\tg{tw}$ and input $B$:
+\[\tg{tw} = \tg{dom} \cdot 2^{124} + \tg{0x61} \cdot 2^{116} + \tg{fields}, \qquad \tg{dom} \in \{\tg{0x1},\ldots,\tg{0xD}\},\ \tg{fields} < 2^{116}.\]
+Because every BLAKE2s structured call satisfies $16 + |B| \le 56 \le 64$\,B and every BLAKE2b \tg{Fold5}/\tg{Fold4} call satisfies $16 + |B| \le 116 \le 128$\,B, \emph{every structured internal hash is a single compression after the per-key midstate} (zero multi-block internal tree hashes). Arbitrary-length message hashing (\tg{H\_SALT}, \tg{H\_MSG}) uses plain RFC~7693 keyed BLAKE2b-256 under per-call keys $K_{\mathrm{salt}}$ and $K_1$.
+
+\begin{table}[htbp]
+\centering
+\caption{Normative BonsaiX (\tg{0x61}) RFC~7693 keyed BLAKE2 domains.}
+\scriptsize
+\begin{tabularx}{\textwidth}{>{\ttfamily}c >{\ttfamily}l c c Y c c}
+\toprule
+\normalfont\bfseries Dom & \normalfont\bfseries Name & \bfseries Prim. & \bfseries Key & \bfseries Tweak \tg{fields} (bits $[115:0]$) & \bfseries Input $B$ & \bfseries Out \\
+\midrule
+0x1 & K\_V         & B2s & $P$   & $0$ & \tg{root} (20\,B) & 32\,B \\
+0x2 & K\_1         & B2s & $K_v$ & $0$ & $R$ (32\,B) & 32\,B \\
+0x3 & H\_SUBSET    & B2s & $K_v$ & $\mathrm{ctr}_f < 2^{32}$ & $\mu$ (32\,B) & 32\,B \\
+0x4 & FORS\_PRF    & B2s & $S$   & $(j \ll 16) \mid g$ & $\varepsilon$ (0\,B) & 20\,B \\
+0x5 & FORS\_LEAF   & B2s & $P$   & $(j \ll 16) \mid g$ & $s_{j,g}$ (20\,B) & 20\,B \\
+0x6 & FORS\_NODE   & B2s & $P$   & $(j \ll 24) \mid (h \ll 16) \mid u$ & $L \parallel R$ (40\,B) & 20\,B \\
+0x7 & H\_COMMIT    & B2b & $P$   & $(j \ll 8) \mid (\mathrm{lvl} \ll 4) \mid q$ & $4{\times}20$\,B (80\,B) & 20\,B \\
+0x8 & WOTS\_PRF    & B2s & $S$   & $(\ell \ll 48) \mid (\mathrm{gi} \ll 16) \mid c$ & $\varepsilon$ (0\,B) & 20\,B \\
+0x9 & WOTS\_CHAIN  & B2s & $P$   & $(\ell \ll 48) \mid (\mathrm{gi} \ll 16) \mid (c \ll 4) \mid \mathrm{step}$ & $x$ (20\,B) & 20\,B \\
+0xA & WOTS\_OTK    & B2b & $P$   & $(\ell \ll 48) \mid (\mathrm{gi} \ll 16) \mid (\mathrm{lvl} \ll 8) \mid q$ & $5{\times}$ or $4{\times}20$\,B & 20\,B \\
+0xB & HT\_NODE     & B2s & $P$   & $(\ell \ll 56) \mid (\mathrm{tr} \ll 32) \mid (h \ll 16) \mid u$ & $L \parallel R$ (40\,B) & 20\,B \\
+0xC & H\_WOTS      & B2s & $P$   & $(\ell \ll 64) \mid (\mathrm{gi} \ll 32) \mid \mathrm{ctr}_w$ & $\mathrm{val}_\ell$ (20\,B) & 20\,B \\
+0xD & KDF\_SALT    & B2b & $S$   & $0$ & $v \parallel \tg{opt\_rand}$ (72\,B) & 32\,B \\
+\midrule
+raw & H\_SALT      & B2b & $K_{\mathrm{salt}}$ & Standard RFC~7693 keyed BLAKE2b-256 & $M$ & 32\,B \\
+raw & H\_MSG       & B2b & $K_1$ & Standard RFC~7693 keyed BLAKE2b-256 & $M$ & 32\,B \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Message Digestion, Wire Format, and Algorithms}
+\label{sec:wire}
+
+Signing derives $K_{\mathrm{salt}} = \tg{0xD KDF\_SALT}(S; v \parallel \tg{opt\_rand})$ and $R = \operatorname{B2bKeyed}_{32}(K_{\mathrm{salt}}, M)$ (Pass~1, hedged against host RNG failure), then $K_1 = \tg{0x2 K\_1}(K_v; R)$ and $\mu = \operatorname{B2bKeyed}_{32}(K_1, M)$ (Pass~2; sole pass in \tg{Verify}). Grinding iterates $\mathrm{ctr}_f$ inside single-block $X = \tg{0x3 H\_SUBSET}(K_v; \mu, \mathrm{ctr}_f)$ until the 14-bit field $g_f = \operatorname{u16le}(X[4{:}6)) \mathbin{\&} \tg{0x3FFF} = 0$, extracting $J = \operatorname{u32le}(X[0{:}4))$ and sixteen 10-bit FORS leaf indices $x_{0..15}$ from $X[8{:}28)$.
+
+The 9,088-byte signature packs: header $[0{:}128)$ ($R$, $\mathrm{ctr}_f$, $\mathrm{ctr}_{w,0..2}$, and four 20\,B checkpoints $[\mathrm{val}_0,\allowbreak \mathrm{root}_{L0},\allowbreak \mathrm{root}_{L1},\allowbreak \tg{top\_mid}]$), 16 FORS raw leaves $[128{:}448)$, $3 \times 80$ WOTS+C elements $[448{:}5248)$, and 10 wave-major Merkle sibling waves $[5248{:}9088)$ (waves $0..7$ carry 16 FORS $+$ 4 HT siblings; waves $8..9$ carry 16 FORS siblings). Signers \reqkw{MUST} select the smallest valid $\mathrm{ctr}_{w,\ell} < 2^{21}$ (reused upper WOTS keys) and \reqkw{SHOULD} select the smallest valid $\mathrm{ctr}_f < 2^{32}$; verifiers \reqkw{MUST} accept any valid $\mathrm{ctr}_f < 2^{32}$ and execute final equality checks in constant time.
+
+\section{Security Bounds, Lean 4 Verification, and Comparison to Bonsai}
+\label{sec:sec}
+
+BonsaiX inherits BLINCS's standard-model EUF-CMA reduction (Theorem~1), multi-block isolation (Proposition~1(3) and Proposition~2), and ideal-compression classical/QROM bounds lifted to $n = 160$ bits, all machine-checked in Lean~4 (\tg{v4.36.0}, zero \tg{sorry}, zero custom axioms, \tg{lean/BonsaiX/}):
+\begin{itemize}
+  \item Exact WOTS+C slice: $|\mathcal{S}_{80,4,92}| = 1{,}142{,}349{,}929{,}626{,}008{,}443{,}258{,}134{,}808{,}785{,}019{,}968{,}048{,}227{,}400$\\
+  ($\approx 2^{149.68}$, $1{,}279.38$ tries/layer; failure $< 2^{-2{,}365.8}$).
+  \item FORS occupancy: $161.55$\,bits at $q_s = 2^{28}$ ($153.17$\,bits at $10^9$; $131.54$\,bits at $10^{10}$).
+  \item Classical ideal-compression (Theorem~2, $U{=}1$): $\le 2^{-78.7}$ at $q_c = 2^{80}$ and $\le 2^{-0.7}$ at $q_c = 2^{158}$.
+  \item Compression-QROM (Theorem~5, $U{=}1$): $\le 2^{-36.7}$ at $Q = 2^{60}$ and $\le 2^{-6.7}$ at $Q = 2^{75}$.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Bonsai Custody (\tg{ZPQ-B2SB-160}) vs.\ BonsaiX (\tg{0x61}) at $q_s = 2^{28}$ (64\,B messages).}
+\small
+\begin{tabularx}{\textwidth}{Y r r}
+\toprule
+\bfseries Metric & \bfseries Bonsai Custody & \bfseries BonsaiX (\tg{0x61}) \\
+\midrule
+Node width / FORS @ $2^{28}$ & 160\,b / 163.5\,b & 160\,b / 161.6\,b \\
+Public key / Signature & 40\,B / 7,812\,B & 40\,B / 9,088\,B \\
+Verify compressions (midstate) & 653 B2s $+$ 33 B2b (686) & \textbf{489 B2s $+$ 69 B2b (558)} \\
+Sign compressions (cached) & 291.2k (1.25\,MiB cache) & \textbf{216.7k} (2.5\,MiB cache) \\
+KeyGen compressions & 28.44M & \textbf{19.79M} \\
+Cortex-M33 Verify / Sign (100\,MHz model) & 8.55\,ms / 3.27\,s & \textbf{8.07\,ms / 2.62\,s} \\
+$\mathbb{F}_2$-R1CS hash-core (midstate) & 10.79M & \textbf{9.67M} \\
+Signing mode / Internal multi-block hashes & Deterministic / Yes ($T_k, T_L$) & \textbf{Hedged / None (\tg{Fold5}/\tg{Fold4})} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Conformance Known-Answer Tests (\tg{bonsaix\_ref.c})}
+\label{sec:kats}
+
+Master seed \tg{000102\ldots 1f} (32\,B), \tg{opt\_rand} \tg{a0a1a2\ldots bf} (32\,B):
+\begin{itemize}
+  \item \tg{PK} (40\,B): {\scriptsize\tg{5045c995a7711963b065ffd0e90fa8c4028ae3e001d4505d49b16a302d486847e31dda3255b5de02}}
+  \item KAT 0 ($M = \varepsilon$, 0\,B): \tg{ctr\_f = 91357}, \tg{ctr\_w = (1994, 908, 2481)},\\
+  \tg{BLAKE2s(sig)} = {\scriptsize\tg{5ee06a6556447fa03571e187fd5efe8f26c65f16c298a398011f376a97de2242}}
+  \item KAT 1 ($M = \text{"BonsaiX-0x61"}$, 12\,B): \tg{ctr\_f = 14637}, \tg{ctr\_w = (1773, 586, 905)},\\
+  \tg{BLAKE2s(sig)} = {\scriptsize\tg{7c2ecf81de17b6f7e0657ed1ad619639b18200d04215363f559500250e2e4de4}}
+\end{itemize}
+All positive and 16 single-bit-flip negative conformance tests pass in \tg{bonsaix\_ref.c}.
+
+\end{document}
