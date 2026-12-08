@@ -1,0 +1,23 @@
+[package]
+name = "bonsaix"
+version = "0.1.0"
+edition = "2024"
+description = "BonsaiX (PID = 0x61): SIMD-optimized stateless 160-bit post-quantum signatures on RFC 7693 keyed BLAKE2s/2b."
+repository = "https://github.com/servil-software-factory/bonsaix"
+license = "MIT OR Apache-2.0"
+
+[features]
+default = ["std"]
+std = []
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[profile.test]
+opt-level = 3
+codegen-units = 16
+debug = false
+debug-assertions = true
+overflow-checks = true
